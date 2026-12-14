@@ -273,6 +273,78 @@ const sfx = {
   extraLife(){}, // reserved
 };
 
+// ---------- Music (procedural loops, no assets) ----------
+// Two patterns: a slow prowling "normal" loop and a fast tense one used
+// while Pac-Man can eat ghosts (frightened mode). Notes are frequencies;
+// 0 = rest. Kept quiet so sound effects stay on top.
+const MUSIC = {
+  normal: { step: 0.15, vol: 0.03, type: "square",
+    notes: [523, 659, 784, 659, 523, 659, 784, 880, 880, 784, 659, 523, 587, 523, 440, 0],
+    bass:  [131, 0, 98, 0, 131, 0, 98, 0, 131, 0, 98, 0, 131, 0, 196, 0] },
+  fright: { step: 0.105, vol: 0.045, type: "square",
+    notes: [440, 466, 440, 466, 523, 494, 440, 392, 440, 466, 440, 466, 587, 523, 494, 466],
+    bass:  [110, 0, 110, 0, 131, 0, 123, 0, 110, 0, 110, 0, 147, 0, 131, 0] },
+};
+
+const music = { playing: false, timer: null, track: "normal", nextTime: 0, idx: 0 };
+
+function musicNote(freq, t0, dur, vol, type) {
+  if (!audioCtx) return;
+  try {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t0);
+    gain.gain.setValueAtTime(vol, t0);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.02);
+  } catch (e) { /* ignore audio errors */ }
+}
+
+function musicSchedule() {
+  if (!audioCtx) return;
+  // switch tracks at note boundaries when frightened mode starts/ends
+  const want = frightTimer > 0 ? "fright" : "normal";
+  if (want !== music.track) { music.track = want; music.idx = 0; }
+  const tr = MUSIC[music.track];
+  while (music.nextTime < audioCtx.currentTime + 0.25) {
+    const f = tr.notes[music.idx % tr.notes.length];
+    if (f) musicNote(f, music.nextTime, tr.step * 0.85, tr.vol, tr.type);
+    if (tr.bass) {
+      const b = tr.bass[music.idx % tr.bass.length];
+      if (b) musicNote(b, music.nextTime, tr.step * 1.6, tr.vol * 0.7, "triangle");
+    }
+    music.idx++;
+    music.nextTime += tr.step;
+  }
+}
+
+function startMusic() {
+  if (!audioCtx || music.playing) return;
+  music.playing = true;
+  music.idx = 0;
+  music.track = frightTimer > 0 ? "fright" : "normal";
+  music.nextTime = audioCtx.currentTime + 0.05;
+  musicSchedule();
+  music.timer = setInterval(musicSchedule, 100);
+}
+
+function stopMusic() {
+  if (!music.playing) return;
+  music.playing = false;
+  clearInterval(music.timer);
+  music.timer = null;
+}
+
+function musicUpdate() {
+  const shouldPlay = !!audioCtx && state.started && !state.paused
+    && !state.gameOver && !state.dying && !state.won;
+  if (shouldPlay && !music.playing) startMusic();
+  else if (!shouldPlay && music.playing) stopMusic();
+}
+
 // ---------- Game state ----------
 const state = {
   grid: [],
@@ -287,6 +359,7 @@ const state = {
   dying: false,
   deathTimer: 0,
   readyTimer: 0,
+  freezeTimer: 0,
 };
 
 const PAC_START = { c: 9, r: 15 };
@@ -458,6 +531,7 @@ function updatePlayer() {
         g.mode = "eaten";
         ghostsEaten++;
         sfx.eatGhost();
+        state.freezeTimer = 30; // half-second hit-stop at 60fps
         state.score += 200 * Math.pow(2, ghostsEaten - 1);
       } else {
         loseLife();
@@ -760,11 +834,12 @@ function drawGhost(g) {
     ctx.beginPath();
     ctx.arc(x, y - 1, rad, Math.PI, 0);
     ctx.lineTo(x + rad, y + rad - 2);
-    // wavy skirt
+    // wavy skirt (zigzag phase flips over time so it appears to walk)
     const steps = 4;
+    const frame = Math.floor(Date.now() / 150) % 2;
     for (let i = steps; i >= 0; i--) {
       const px = x - rad + (i / steps) * rad * 2;
-      const py = y + rad - 2 - (i % 2 === 0 ? 0 : 4);
+      const py = y + rad - 2 - ((i + frame) % 2 === 0 ? 0 : 4);
       ctx.lineTo(px, py);
     }
     ctx.closePath();
@@ -921,6 +996,12 @@ function update() {
     return;
   }
 
+  if (state.freezeTimer > 0) {
+    // brief hit-stop after eating a ghost; world holds still, rendering continues
+    state.freezeTimer--;
+    return;
+  }
+
   if (state.readyTimer > 0) {
     state.readyTimer--;
     return;
@@ -933,6 +1014,7 @@ function update() {
 }
 
 function loop() {
+  musicUpdate();
   update();
   render();
   requestAnimationFrame(loop);

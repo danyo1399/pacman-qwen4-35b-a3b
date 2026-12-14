@@ -732,6 +732,7 @@ const GHOST_DEFS = [
 let ghosts = [];
 let frightTimer = 0;
 let ghostsEaten = 0;
+let ghostPopups = []; // floating "+points" texts shown when a ghost is eaten
 
 function resetPositions() {
   player.x = player.spawnX * TILE + TILE / 2;
@@ -747,10 +748,12 @@ function resetPositions() {
     mode: "scatter",
     modeTimer: 7 + i * 3,
     eaten: false,
+    parked: false, // eaten ghosts wait in the house until the powerup ends
     releaseTimer: i * 2.5, // stagger ghost exits
   }));
   frightTimer = 0;
   ghostsEaten = 0;
+  ghostPopups = [];
 }
 
 // ---------- Movement helpers ----------
@@ -845,7 +848,9 @@ function updatePlayer() {
         ghostsEaten++;
         sfx.eatGhost();
         state.freezeTimer = 30; // half-second hit-stop at 60fps
-        state.score += 200 * Math.pow(2, ghostsEaten - 1);
+        const pts = 200 * Math.pow(2, ghostsEaten - 1); // 200/400/800/1600
+        state.score += pts;
+        ghostPopups.push({ x: g.x, y: g.y, text: String(pts), timer: 90 });
       } else {
         loseLife();
         return;
@@ -906,12 +911,26 @@ function updateGhost(g) {
   }
 
   // modes: scatter <-> chase, fright on power pellet
-  if (g.mode === "eaten") {
+  if (g.parked) {
+    // eyes are stuck in the house until the powerup runs out
+    if (frightTimer <= 0) {
+      g.parked = false;
+      g.eaten = false;
+      g.mode = "scatter";
+      g.modeTimer = 7;
+    } else {
+      return;
+    }
+  } else if (g.mode === "eaten") {
     const t = tileCenter(g);
     if (t.c === g.home.c && t.r === g.home.r) {
-      g.eaten = false;
-      g.mode = frightTimer > 0 ? "fright" : "scatter";
-      g.modeTimer = 7;
+      if (frightTimer > 0) {
+        g.parked = true; // stay home as eyes for the rest of the powerup
+      } else {
+        g.eaten = false;
+        g.mode = "scatter";
+        g.modeTimer = 7;
+      }
     }
   } else if (frightTimer <= 0 && g.mode === "fright") {
     g.mode = "scatter";
@@ -1203,6 +1222,15 @@ function render() {
   drawMaze();
   drawPacMan();
   ghosts.forEach(drawGhost);
+  // floating "+points" texts for eaten ghosts
+  ctx.textAlign = "center";
+  for (const p of ghostPopups) {
+    ctx.globalAlpha = Math.min(1, p.timer / 30);
+    ctx.fillStyle = "#6ff";
+    ctx.font = "bold 14px 'Courier New', monospace";
+    ctx.fillText(p.text, p.x, p.y);
+    ctx.globalAlpha = 1;
+  }
   ctx.restore();
 
   if (state.readyTimer > 0) {
@@ -1427,6 +1455,9 @@ function update() {
     return;
   }
   if (frightTimer > 0) frightTimer -= 1 / 60;
+
+  for (const p of ghostPopups) { p.timer--; p.y -= 0.4; }
+  ghostPopups = ghostPopups.filter((p) => p.timer > 0);
 
   updatePlayer();
   ghosts.forEach(updateGhost);

@@ -169,7 +169,7 @@
 // the game a browser is actually running (stale service-worker caches and
 // forgotten reloads are easy to rule out at a glance). Keep in sync with
 // CACHE in sw.js.
-const APP_VERSION = "v13";
+const APP_VERSION = "v14";
 
 document.getElementById("ver").textContent = APP_VERSION;
 
@@ -432,13 +432,14 @@ const isIOS = typeof navigator !== "undefined" &&
   (/iP(hone|od|ad)/.test(navigator.platform) ||
    (navigator.maxTouchPoints > 1 && /MacIntel/.test(navigator.platform)));
 
-// Build a mostly-long 8-bit PCM WAV of pure silence and return it as a
-// data URI. It is generated at runtime (no download). The track must be
-// long: looping a very short WAV makes iOS hit a decode seam on every
-// iteration, which renders as a rapid ticking/clicking distortion. At
-// a minute per loop any seam is a non-issue during a play session.
+// Build a long 8-bit PCM WAV of pure silence and return it as a data URI,
+// generated at runtime (no download). Length matters: the track is re-armed
+// on 'ended', and the iOS playback engine can pop when an element restarts,
+// so a short track means an audible click every loop. At 30 minutes a play
+// session ends long before any restart. Chunked fromCharCode.apply keeps
+// generation fast enough for phones.
 function makeSilentWav() {
-  const n = 8000 * 60; // 60 s at 8 kHz mono 8-bit ≈ 0.5 MB in memory
+  const n = 8000 * 60 * 30; // 30 min at 8 kHz mono 8-bit ≈ 14 MB in memory
   const buf = new Uint8Array(44 + n);
   const dv = new DataView(buf.buffer);
   const put = (o, s) => { for (let i = 0; i < s.length; i++) buf[o + i] = s.charCodeAt(i); };
@@ -448,7 +449,10 @@ function makeSilentWav() {
   dv.setUint16(32, 1, true); dv.setUint16(34, 8, true);
   put(36, "data"); dv.setUint32(40, n, true); // sample bytes stay 0 = silence
   let bin = "";
-  for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+  const CH = 0x8000;
+  for (let i = 0; i < buf.length; i += CH) {
+    bin += String.fromCharCode.apply(null, buf.subarray(i, i + CH));
+  }
   return "data:audio/wav;base64," + btoa(bin);
 }
 

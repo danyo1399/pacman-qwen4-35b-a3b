@@ -46,6 +46,8 @@
     transform: translate(-50%, -50%);
     transform-origin: center center;
   }
+  /* fitView() overrides left/top with pixel values from visualViewport on
+     every fit; the 50% values above are only the pre-JS fallback */
   #hud {
     width: 568px;
     display: flex;
@@ -142,7 +144,7 @@
   <div id="level">LEVEL: 1</div>
 </div>
 <canvas id="game" width="568" height="596"></canvas>
-<div id="message">Press an arrow key or swipe to start</div>
+<div id="message">Tap START to play</div>
 <div id="help">Arrow keys / WASD or swipe to move &nbsp;·&nbsp; P or II to pause &nbsp;·&nbsp; R to restart</div>
 </div>
 <div id="ver"></div>
@@ -169,7 +171,7 @@
 // the game a browser is actually running (stale service-worker caches and
 // forgotten reloads are easy to rule out at a glance). Keep in sync with
 // CACHE in sw.js.
-const APP_VERSION = "v16";
+const APP_VERSION = "v18";
 
 document.getElementById("ver").textContent = APP_VERSION;
 
@@ -403,11 +405,24 @@ function fitView() {
   // is stable and safe to measure on every resize
   canvas.style.width = VIEW_W + "px";
   canvas.style.height = VIEW_H + "px";
-  const shellH = shell.offsetHeight || VIEW_H + 110;
-  const s = Math.max(0.2, Math.min(
-    (window.innerWidth - 16) / VIEW_W,
-    (window.innerHeight - 16) / shellH
+  const shellH = shell.offsetHeight || VIEW_W + 110 + 16;
+  // iOS Safari reports window.innerWidth/innerHeight optimistically: they
+  // lag behind URL-bar show/hide transitions and can fire resize late (or
+  // not at all) during rotation, and iOS ignores user-scalable=no, so the
+  // visual viewport can also be panned/zoomed away from the layout viewport.
+  // visualViewport is the truth about what is actually on screen — take the
+  // smaller of the two measurements so the shell can never overflow.
+  const vv = window.visualViewport;
+  const vw = vv ? Math.min(window.innerWidth, vv.width) : window.innerWidth;
+  const vh = vv ? Math.min(window.innerHeight, vv.height) : window.innerHeight;
+  const s = Math.max(0.1, Math.min(
+    (vw - 8) / VIEW_W,
+    (vh - 8) / shellH
   ));
+  // center within the visual viewport, not just the layout viewport, so the
+  // game stays on screen even after an iOS pinch-zoom pan
+  shell.style.left = (vv ? vv.offsetLeft + vw / 2 : vw / 2) + "px";
+  shell.style.top = (vv ? vv.offsetTop + vh / 2 : vh / 2) + "px";
   shell.style.transform = "translate(-50%, -50%) scale(" + s + ")";
   // backing store matches the on-screen size (capped so huge windows on
   // high-DPI screens don't allocate enormous buffers)
@@ -417,6 +432,15 @@ function fitView() {
   canvas.height = Math.round(VIEW_H * k);
 }
 window.addEventListener("resize", fitView);
+// iOS sometimes misses resize events on orientation change and reports the
+// pre-rotation size; refit shortly after as well
+window.addEventListener("orientationchange", () => setTimeout(fitView, 150));
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", fitView);
+  window.visualViewport.addEventListener("scroll", fitView);
+}
+window.addEventListener("pageshow", fitView);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) fitView(); });
 
 // ---------- Sound (WebAudio, no assets needed) ----------
 const AudioCtxClass = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
@@ -1242,10 +1266,9 @@ const KEY_DIRS = {
 
 function setDir(d) {
   player.nextDir = { ...d };
-  if (!state.started && !state.gameOver && !state.won) {
-    state.started = true;
-    setMessage("");
-  }
+  // steering input never starts the game on its own: only the START button
+  // does, because it is the gesture that unlocks audio (a swipe on the
+  // canvas or a bare keypress may not count as a user activation on iOS)
 }
 
 function togglePause() {
@@ -1255,7 +1278,6 @@ function togglePause() {
 }
 
 document.addEventListener("keydown", (e) => {
-  unlockAudio();
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (KEY_DIRS[key]) {
     e.preventDefault();
@@ -1268,9 +1290,11 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ---------- Touch input ----------
-// Swipe anywhere to steer (chained swipes work without lifting the finger);
-// a tap starts the game. Pausing is reserved for the pause button / P key —
-// tap-anywhere-to-pause paused the game whenever a thumb tapped the screen.
+// Swipe anywhere to steer (chained swipes work without lifting the finger).
+// The game itself only starts from the START button, which is also the
+// gesture that unlocks audio — a swipe must never start it. Pausing is
+// reserved for the pause button / P key — tap-anywhere-to-pause paused the
+// game whenever a thumb tapped the screen.
 // Buttons (bottom-right) cover the keyboard-only P / R shortcuts.
 //
 // Touches are tracked by identifier: iOS reports every finger separately, and
@@ -1296,7 +1320,6 @@ function touchDir(dx, dy) {
 }
 
 window.addEventListener("touchstart", (e) => {
-  unlockAudio();
   if (touchId === null) {
     const t = e.changedTouches[0];
     touchId = t.identifier;
@@ -1325,24 +1348,11 @@ window.addEventListener("touchend", (e) => {
   const t = trackedTouch(e.changedTouches);
   if (!t) return; // lift of a finger we are not tracking — ignore it
   touchId = null;
-  const dx = t.clientX - touchStart.x, dy = t.clientY - touchStart.y;
-  // a tap only counts if no swipe was registered during this touch, no other
-  // finger was or is involved, and the touch didn't land on the HUD buttons
-  // (those toggle via their own click handlers, not via tap-anywhere)
   const onButtons = e.target.closest && e.target.closest("#touch-buttons");
   if (touchSwiped && onButtons) {
     // the swipe ends on a HUD button: iOS still fires the button's click,
     // which would toggle pause mid-game — swallow it
     suppressClickUntil = performance.now() + 700;
-  }
-  if (!touchSwiped && !multiTouch && e.touches.length === 0 && !onButtons &&
-      Math.abs(dx) < SWIPE_MIN && Math.abs(dy) < SWIPE_MIN) {
-    // tap: start the game. Pausing deliberately does NOT happen here —
-    // only the pause button (or P) pauses.
-    if (!state.started && !state.gameOver && !state.won) {
-      state.started = true;
-      setMessage("");
-    }
   }
   touchStart = null;
   touchSwiped = false;
@@ -1365,7 +1375,7 @@ function nextLevel() {
   state.won = false;
   startLevel();
   state.started = false;
-  setMessage("Level " + state.level + " — press any arrow key to start");
+  setMessage("Level " + state.level + " — tap START to play");
 }
 
 function restart() {
@@ -1379,7 +1389,7 @@ function restart() {
   state.started = false;
   state.paused = false;
   startLevel();
-  setMessage("Press any arrow key to start");
+  setMessage("Tap START to play");
 }
 
 function startLevel() {

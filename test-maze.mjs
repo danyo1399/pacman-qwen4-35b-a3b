@@ -12,7 +12,7 @@ globalThis.Path2D = class { moveTo(){} lineTo(){} quadraticCurveTo(){} };
 const canvasStub = { getContext: () => ctxStub, width: 568, height: 596, style: {} };
 globalThis.document = {
   getElementById: (id) =>
-    id === "game" ? canvasStub : { textContent: "", innerHTML: "", style: {}, offsetHeight: 0 },
+    id === "game" ? canvasStub : { textContent: "", innerHTML: "", style: {}, offsetHeight: 0, addEventListener: noop },
   addEventListener: noop,
 };
 globalThis.window = { innerWidth: 1200, innerHeight: 800, addEventListener: noop };

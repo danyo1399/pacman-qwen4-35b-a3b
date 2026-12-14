@@ -1,7 +1,8 @@
 # Pac-Man
 
-A single-file Pac-Man clone that runs entirely in the browser — no build step,
-no dependencies, no server. Open `index.html` and play.
+A Pac-Man clone that runs entirely in the browser — no build step, no
+dependencies, no server. Open `index.html` and play on desktop or mobile, or
+install it as an app (PWA) for offline play.
 
 **▶ Play it:** https://danyo1399.github.io/pacman-qwen4-35b-a3b/
 
@@ -18,15 +19,36 @@ no dependencies, no server. Open `index.html` and play.
   pass through and Pac-Man cannot.
 - **Classic rules** — dots, power pellets, frightened/edible ghosts, lives,
   and escalating levels.
-- **Responsive scaling** — the whole board scales to fit any window size.
+- **Responsive scaling** — the whole board scales to fit any window or screen
+  size.
+- **Touch controls** — swipe anywhere to steer (chain swipes without lifting
+  your finger), tap to start or pause; on-screen pause/restart buttons appear
+  on touch devices.
+- **Installable PWA** — add it to your home screen / app grid and play offline;
+  everything is cached by a service worker.
 
 ## Controls
 
-| Key | Action |
-| --- | --- |
-| Arrow keys / WASD | Move |
-| P | Pause |
-| R | Restart |
+| Keyboard | Touch | Action |
+| --- | --- | --- |
+| Arrow keys / WASD | Swipe | Move |
+| P | Tap / ⏸ button | Pause |
+| R | ↻ button | Restart |
+
+## Installing as an app
+
+The game ships with a web app manifest, icons, and an offline service worker.
+Serve the folder over HTTPS (or `localhost`) and your browser will offer
+"Install app" / "Add to Home Screen":
+
+- **Chrome / Edge (desktop & Android):** install icon in the address bar.
+- **iOS Safari:** Share → *Add to Home Screen*.
+
+App icons can be regenerated with:
+
+```sh
+node scripts/gen-icons.mjs
+```
 
 ## Running locally
 
@@ -37,7 +59,7 @@ open index.html   # macOS
 xdg-open index.html  # Linux
 ```
 
-Or serve it:
+Or serve it (required for the service worker and PWA install):
 
 ```sh
 python3 -m http.server

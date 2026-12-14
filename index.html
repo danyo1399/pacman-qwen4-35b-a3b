@@ -141,7 +141,7 @@
 // the game a browser is actually running (stale service-worker caches and
 // forgotten reloads are easy to rule out at a glance). Keep in sync with
 // CACHE in sw.js.
-const APP_VERSION = "v8";
+const APP_VERSION = "v9";
 
 document.getElementById("ver").textContent = APP_VERSION;
 
@@ -395,9 +395,13 @@ const AudioCtxClass = typeof window !== "undefined" && (window.AudioContext || w
 let audioCtx = null;
 let silentTrack = null;
 
-// Build a tiny 8-bit PCM WAV of pure silence and return it as a data URI.
+// Build a mostly-long 8-bit PCM WAV of pure silence and return it as a
+// data URI. It is generated at runtime (no download). The track must be
+// long: looping a very short WAV makes iOS hit a decode seam on every
+// iteration, which renders as a rapid ticking/clicking distortion. At
+// a minute per loop any seam is a non-issue during a play session.
 function makeSilentWav() {
-  const n = 400; // ~0.05 s at 8 kHz — small enough to inline, looped forever
+  const n = 8000 * 60; // 60 s at 8 kHz mono 8-bit ≈ 0.5 MB in memory
   const buf = new Uint8Array(44 + n);
   const dv = new DataView(buf.buffer);
   const put = (o, s) => { for (let i = 0; i < s.length; i++) buf[o + i] = s.charCodeAt(i); };
@@ -425,7 +429,7 @@ function unlockAudio() {
   if (!silentTrack) {
     silentTrack = new Audio(makeSilentWav());
     silentTrack.loop = true;
-    silentTrack.volume = 0.05;
+    silentTrack.volume = 0.02;
   }
   if (silentTrack.paused) silentTrack.play().catch(() => {});
 }

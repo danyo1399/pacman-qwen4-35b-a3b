@@ -106,6 +106,31 @@
   @media (pointer: coarse) {
     #touch-buttons { display: flex; }
   }
+  /* full-screen start gate: a dedicated button is the most reliable way to
+     satisfy iOS audio-unlock rules (sound may only start from a real user
+     gesture), and it doubles as a clear "tap to play" affordance */
+  #start-overlay {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.35);
+    z-index: 20;
+  }
+  #start-overlay[hidden] { display: none; }
+  #btn-start {
+    padding: 14px 44px;
+    border-radius: 10px;
+    border: 3px solid #ffdd00;
+    background: #202048;
+    color: #ffdd00;
+    font-family: inherit;
+    font-size: 22px;
+    font-weight: bold;
+    letter-spacing: 2px;
+  }
+  #btn-start:active { background: #3a3a78; }
 </style>
 </head>
 <body>
@@ -125,6 +150,9 @@
   <button id="btn-pause" type="button" aria-label="Pause">II</button>
   <button id="btn-restart" type="button" aria-label="Restart">R</button>
 </div>
+<div id="start-overlay" hidden>
+  <button id="btn-start" type="button">START</button>
+</div>
 
 <script>
 "use strict";
@@ -141,7 +169,7 @@
 // the game a browser is actually running (stale service-worker caches and
 // forgotten reloads are easy to rule out at a glance). Keep in sync with
 // CACHE in sw.js.
-const APP_VERSION = "v12";
+const APP_VERSION = "v13";
 
 document.getElementById("ver").textContent = APP_VERSION;
 
@@ -1461,8 +1489,36 @@ function loop() {
   musicUpdate();
   update();
   render();
+  syncStartOverlay();
   requestAnimationFrame(loop);
 }
+
+// ---------- Start overlay ----------
+// iOS only starts audio from a genuine, dedicated user gesture. Waiting on
+// a big START button gives the audio unlock (and the game itself) the
+// cleanest possible gesture, instead of relying on whatever stray tap the
+// player happens to make. Declared before the first loop() tick so the
+// overlay sync can run without hitting the temporal dead zone.
+const startOverlay = document.getElementById("start-overlay");
+let overlayShown = false;
+
+function syncStartOverlay() {
+  const show = !state.started && !state.gameOver && !state.won && !state.dying;
+  if (show === overlayShown) return;
+  overlayShown = show;
+  startOverlay.hidden = !show;
+}
+
+function beginGame() {
+  unlockAudio();
+  if (!state.started && !state.gameOver && !state.won) {
+    state.started = true;
+    setMessage("");
+  }
+  syncStartOverlay();
+}
+
+startOverlay.addEventListener("click", beginGame);
 
 startLevel();
 fitView();

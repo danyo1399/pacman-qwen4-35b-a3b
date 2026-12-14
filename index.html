@@ -107,7 +107,7 @@
 </div>
 <canvas id="game" width="568" height="596"></canvas>
 <div id="message">Press an arrow key or swipe to start</div>
-<div id="help">Arrow keys / WASD or swipe to move &nbsp;·&nbsp; P / tap to pause &nbsp;·&nbsp; R to restart</div>
+<div id="help">Arrow keys / WASD or swipe to move &nbsp;·&nbsp; P / tap to pause &nbsp;·&nbsp; R to restart &nbsp;·&nbsp; <span id="ver"></span></div>
 </div>
 <div id="touch-buttons">
   <button id="btn-pause" type="button" aria-label="Pause">II</button>
@@ -124,6 +124,14 @@
 // extra braid loops, every dead end eliminated, and every single-entrance
 // region re-linked so no area hangs off one corridor (the corridor graph is
 // 2-edge-connected).
+
+// Build version shown on the help line so it is always clear which copy of
+// the game a browser is actually running (stale service-worker caches and
+// forgotten reloads are easy to rule out at a glance). Keep in sync with
+// CACHE in sw.js.
+const APP_VERSION = "v5";
+
+document.getElementById("ver").textContent = APP_VERSION;
 
 const TILE = 28;
 const COLS = 20;

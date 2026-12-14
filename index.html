@@ -1069,6 +1069,7 @@ document.addEventListener("keydown", (e) => {
 // keyboard-only P / R shortcuts.
 const SWIPE_MIN = 24; // px before a swipe registers
 let touchStart = null;
+let touchSwiped = false; // a swipe was registered during the current touch
 
 function touchDir(dx, dy) {
   return Math.abs(dx) > Math.abs(dy)
@@ -1080,6 +1081,7 @@ window.addEventListener("touchstart", (e) => {
   unlockAudio();
   const t = e.changedTouches[0];
   touchStart = { x: t.clientX, y: t.clientY };
+  touchSwiped = false;
 }, { passive: true });
 
 window.addEventListener("touchmove", (e) => {
@@ -1089,6 +1091,7 @@ window.addEventListener("touchmove", (e) => {
   const dx = t.clientX - touchStart.x, dy = t.clientY - touchStart.y;
   if (Math.abs(dx) < SWIPE_MIN && Math.abs(dy) < SWIPE_MIN) return;
   setDir(touchDir(dx, dy));
+  touchSwiped = true;
   touchStart = { x: t.clientX, y: t.clientY }; // re-anchor for chained swipes
 }, { passive: false });
 
@@ -1096,7 +1099,9 @@ window.addEventListener("touchend", (e) => {
   if (!touchStart) return;
   const t = e.changedTouches[0];
   const dx = t.clientX - touchStart.x, dy = t.clientY - touchStart.y;
-  if (Math.abs(dx) < SWIPE_MIN && Math.abs(dy) < SWIPE_MIN) {
+  // a tap only counts if no swipe was registered during this touch —
+  // otherwise lifting the finger after a swipe would toggle pause
+  if (!touchSwiped && Math.abs(dx) < SWIPE_MIN && Math.abs(dy) < SWIPE_MIN) {
     // tap: start the game, or toggle pause when a run is in progress
     if (!state.started && !state.gameOver && !state.won) {
       state.started = true;
@@ -1106,6 +1111,7 @@ window.addEventListener("touchend", (e) => {
     }
   }
   touchStart = null;
+  touchSwiped = false;
 }, { passive: true });
 
 document.getElementById("btn-pause").addEventListener("click", () => {

@@ -141,7 +141,7 @@
 // the game a browser is actually running (stale service-worker caches and
 // forgotten reloads are easy to rule out at a glance). Keep in sync with
 // CACHE in sw.js.
-const APP_VERSION = "v6";
+const APP_VERSION = "v7";
 
 document.getElementById("ver").textContent = APP_VERSION;
 
@@ -1174,9 +1174,22 @@ document.addEventListener("keydown", (e) => {
 // Swipe anywhere to steer (chained swipes work without lifting the finger);
 // tap to start the game or toggle pause. Buttons (bottom-right) cover the
 // keyboard-only P / R shortcuts.
+//
+// Touches are tracked by identifier: iOS reports every finger separately, and
+// treating a stray finger's lift as a tap used to toggle pause mid-swipe.
 const SWIPE_MIN = 24; // px before a swipe registers
+let touchId = null;   // identifier of the touch we are tracking
 let touchStart = null;
 let touchSwiped = false; // a swipe was registered during the current touch
+let multiTouch = false;  // a second finger joined before this touch ended
+let suppressClickUntil = 0; // ignore button clicks right after a swipe ends
+
+function trackedTouch(list) {
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].identifier === touchId) return list[i];
+  }
+  return null;
+}
 
 function touchDir(dx, dy) {
   return Math.abs(dx) > Math.abs(dy)
@@ -1186,15 +1199,23 @@ function touchDir(dx, dy) {
 
 window.addEventListener("touchstart", (e) => {
   unlockAudio();
-  const t = e.changedTouches[0];
-  touchStart = { x: t.clientX, y: t.clientY };
-  touchSwiped = false;
+  if (touchId === null) {
+    const t = e.changedTouches[0];
+    touchId = t.identifier;
+    touchStart = { x: t.clientX, y: t.clientY };
+    touchSwiped = false;
+    multiTouch = false;
+  } else {
+    // a second finger landed while we are mid-touch: never treat any lift
+    // from this session as a tap-to-pause
+    multiTouch = true;
+  }
 }, { passive: true });
 
 window.addEventListener("touchmove", (e) => {
   e.preventDefault(); // block scroll/zoom/pull-to-refresh
-  if (!touchStart) return;
-  const t = e.changedTouches[0];
+  const t = trackedTouch(e.changedTouches);
+  if (!t || !touchStart) return;
   const dx = t.clientX - touchStart.x, dy = t.clientY - touchStart.y;
   if (Math.abs(dx) < SWIPE_MIN && Math.abs(dy) < SWIPE_MIN) return;
   setDir(touchDir(dx, dy));
@@ -1203,12 +1224,21 @@ window.addEventListener("touchmove", (e) => {
 }, { passive: false });
 
 window.addEventListener("touchend", (e) => {
-  if (!touchStart) return;
-  const t = e.changedTouches[0];
+  const t = trackedTouch(e.changedTouches);
+  if (!t) return; // lift of a finger we are not tracking — ignore it
+  touchId = null;
   const dx = t.clientX - touchStart.x, dy = t.clientY - touchStart.y;
-  // a tap only counts if no swipe was registered during this touch —
-  // otherwise lifting the finger after a swipe would toggle pause
-  if (!touchSwiped && Math.abs(dx) < SWIPE_MIN && Math.abs(dy) < SWIPE_MIN) {
+  // a tap only counts if no swipe was registered during this touch, no other
+  // finger was or is involved, and the touch didn't land on the HUD buttons
+  // (those toggle via their own click handlers, not via tap-anywhere)
+  const onButtons = e.target.closest && e.target.closest("#touch-buttons");
+  if (touchSwiped && onButtons) {
+    // the swipe ends on a HUD button: iOS still fires the button's click,
+    // which would toggle pause mid-game — swallow it
+    suppressClickUntil = performance.now() + 700;
+  }
+  if (!touchSwiped && !multiTouch && e.touches.length === 0 && !onButtons &&
+      Math.abs(dx) < SWIPE_MIN && Math.abs(dy) < SWIPE_MIN) {
     // tap: start the game, or toggle pause when a run is in progress
     if (!state.started && !state.gameOver && !state.won) {
       state.started = true;
@@ -1219,14 +1249,17 @@ window.addEventListener("touchend", (e) => {
   }
   touchStart = null;
   touchSwiped = false;
+  multiTouch = false;
 }, { passive: true });
 
 document.getElementById("btn-pause").addEventListener("click", () => {
   unlockAudio();
+  if (performance.now() < suppressClickUntil) return;
   togglePause();
 });
 document.getElementById("btn-restart").addEventListener("click", () => {
   unlockAudio();
+  if (performance.now() < suppressClickUntil) return;
   restart();
 });
 

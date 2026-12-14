@@ -143,7 +143,7 @@
 </div>
 <canvas id="game" width="568" height="596"></canvas>
 <div id="message">Press an arrow key or swipe to start</div>
-<div id="help">Arrow keys / WASD or swipe to move &nbsp;·&nbsp; P / tap to pause &nbsp;·&nbsp; R to restart</div>
+<div id="help">Arrow keys / WASD or swipe to move &nbsp;·&nbsp; P or II to pause &nbsp;·&nbsp; R to restart</div>
 </div>
 <div id="ver"></div>
 <div id="touch-buttons">
@@ -169,7 +169,7 @@
 // the game a browser is actually running (stale service-worker caches and
 // forgotten reloads are easy to rule out at a glance). Keep in sync with
 // CACHE in sw.js.
-const APP_VERSION = "v15";
+const APP_VERSION = "v16";
 
 document.getElementById("ver").textContent = APP_VERSION;
 
@@ -1269,8 +1269,9 @@ document.addEventListener("keydown", (e) => {
 
 // ---------- Touch input ----------
 // Swipe anywhere to steer (chained swipes work without lifting the finger);
-// tap to start the game or toggle pause. Buttons (bottom-right) cover the
-// keyboard-only P / R shortcuts.
+// a tap starts the game. Pausing is reserved for the pause button / P key —
+// tap-anywhere-to-pause paused the game whenever a thumb tapped the screen.
+// Buttons (bottom-right) cover the keyboard-only P / R shortcuts.
 //
 // Touches are tracked by identifier: iOS reports every finger separately, and
 // treating a stray finger's lift as a tap used to toggle pause mid-swipe.
@@ -1336,12 +1337,11 @@ window.addEventListener("touchend", (e) => {
   }
   if (!touchSwiped && !multiTouch && e.touches.length === 0 && !onButtons &&
       Math.abs(dx) < SWIPE_MIN && Math.abs(dy) < SWIPE_MIN) {
-    // tap: start the game, or toggle pause when a run is in progress
+    // tap: start the game. Pausing deliberately does NOT happen here —
+    // only the pause button (or P) pauses.
     if (!state.started && !state.gameOver && !state.won) {
       state.started = true;
       setMessage("");
-    } else {
-      togglePause();
     }
   }
   touchStart = null;

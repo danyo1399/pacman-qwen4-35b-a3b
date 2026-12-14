@@ -4,7 +4,7 @@
 // when the network is available and fall back to the cache when it is not.
 // Bump the version whenever the app changes to force a cache refresh.
 // keep in sync with APP_VERSION in index.html
-const CACHE = "pacman-v15";
+const CACHE = "pacman-v16";
 const ASSETS = [
   ".",
   "index.html",

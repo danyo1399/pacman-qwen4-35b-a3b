@@ -141,7 +141,7 @@
 // the game a browser is actually running (stale service-worker caches and
 // forgotten reloads are easy to rule out at a glance). Keep in sync with
 // CACHE in sw.js.
-const APP_VERSION = "v5";
+const APP_VERSION = "v6";
 
 document.getElementById("ver").textContent = APP_VERSION;
 
@@ -1309,7 +1309,12 @@ loop();
 // non-secure contexts, where SWs are unavailable)
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("sw.js").catch(() => {});
+    // updateViaCache: "none" makes the browser always check sw.js on the
+    // network instead of trusting a fresh-enough HTTP-cached copy, so a
+    // newly deployed worker actually gets installed.
+    navigator.serviceWorker
+      .register("sw.js", { updateViaCache: "none" })
+      .catch(() => {});
   });
 }
 </script>

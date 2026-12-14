@@ -121,7 +121,9 @@
 // Tile chars: # wall, . dot, o power pellet, - ghost door, space empty.
 // The maze is generated procedurally each level: a randomized spanning-tree
 // maze on a cell lattice, with a fixed ghost house, a wrap-around tunnel,
-// extra braid loops, and every dead end eliminated.
+// extra braid loops, every dead end eliminated, and every single-entrance
+// region re-linked so no area hangs off one corridor (the corridor graph is
+// 2-edge-connected).
 
 const TILE = 28;
 const COLS = 20;
@@ -237,6 +239,91 @@ function generateMaze() {
       grid[r][c] = ".";
       changed = true;
     }
+  }
+
+  // 4. eliminate single-entrance regions: a corridor tile that is the only
+  //    link between two parts of the maze acts as a dead-end branch even
+  //    when no tile has degree 1 (chains of degree-2 cells). Find every
+  //    bridge in the cell graph (the wrap tunnel counts as one edge between
+  //    the two bottom-corner cells) and re-link each one by opening a legal
+  //    slot whose endpoints fall on opposite sides of the cut. This makes
+  //    the corridor graph 2-edge-connected: every region has >= 2 ways in
+  //    and out.
+  const cellId = (i, j) => j * NC + i;
+  for (let guard = 0; guard < 400; guard++) {
+    const adj = new Map();
+    for (let j = 0; j < NR; j++) for (let i = 0; i < NC; i++) {
+      if (!isHouseCell(i, j)) adj.set(cellId(i, j), []);
+    }
+    for (const [u, edges] of adj) {
+      const i = u % NC, j = (u / NC) | 0;
+      for (const [di, dj] of DIRS) {
+        const ni = i + di, nj = j + dj;
+        if (ni < 0 || ni >= NC || nj < 0 || nj >= NR || isHouseCell(ni, nj)) continue;
+        const rr = cy(j) + dj, cc = cx(i) + di;
+        if (grid[rr][cc] !== "#") edges.push({ to: cellId(ni, nj), slot: [rr, cc] });
+      }
+    }
+    adj.get(cellId(0, NR - 1)).push({ to: cellId(NC - 1, NR - 1), slot: null });
+    adj.get(cellId(NC - 1, NR - 1)).push({ to: cellId(0, NR - 1), slot: null });
+
+    // Tarjan bridge search over the cell graph
+    const disc = new Map(), low = new Map();
+    const bridges = [];
+    let timer = 0;
+    const dfs = (u, parentSlot) => {
+      disc.set(u, timer); low.set(u, timer); timer++;
+      for (const { to: v, slot } of adj.get(u)) {
+        const sameSlot = slot === null ? parentSlot === null
+          : (slot && parentSlot && slot[0] === parentSlot[0] && slot[1] === parentSlot[1]);
+        if (sameSlot) continue;
+        if (!disc.has(v)) {
+          dfs(v, slot);
+          low.set(u, Math.min(low.get(u), low.get(v)));
+          if (low.get(v) > disc.get(u)) bridges.push({ u, v, slot });
+        } else {
+          low.set(u, Math.min(low.get(u), disc.get(v)));
+        }
+      }
+    };
+    for (const u of adj.keys()) if (!disc.has(u)) dfs(u, null);
+    if (!bridges.length) break;
+
+    // fix bridges one at a time, then recompute from scratch
+    let fixed = false;
+    for (const { u, v, slot } of bridges) {
+      // component containing u once the bridge edge is removed
+      const comp = new Set([u]);
+      const stack = [u];
+      while (stack.length) {
+        const x = stack.pop();
+        for (const { to: y } of adj.get(x)) {
+          if ((x === u && y === v) || (x === v && y === u)) continue;
+          if (comp.has(y)) continue;
+          comp.add(y); stack.push(y);
+        }
+      }
+      // a legal closed slot with one endpoint inside comp and one outside
+      const opts = [];
+      for (let r = 1; r < ROWS - 1; r++) for (let c = 1; c < COLS - 1; c++) {
+        if (!isLegal(r, c) || grid[r][c] !== "#") continue;
+        let a, b;
+        if (r % 2 === 1) { // slot between two cells in the same cell row
+          a = cellId((c - 2) / 2, (r - 1) / 2);
+          b = cellId(c / 2, (r - 1) / 2);
+        } else {           // slot between two cells in the same cell column
+          a = cellId((c - 1) / 2, (r - 2) / 2);
+          b = cellId((c - 1) / 2, r / 2);
+        }
+        if (comp.has(a) !== comp.has(b)) opts.push([r, c]);
+      }
+      if (!opts.length) continue; // this bridge is not re-linkable; try another
+      const [r, c] = opts[(Math.random() * opts.length) | 0];
+      grid[r][c] = ".";
+      fixed = true;
+      break;
+    }
+    if (!fixed) return null; // unfixable; caller retries
   }
   return grid;
 }

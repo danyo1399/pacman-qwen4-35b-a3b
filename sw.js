@@ -1,8 +1,9 @@
 "use strict";
 
-// Offline-first service worker: precache the shell, then cache-on-fetch so
-// any extra assets get cached too. Bump the version to force a refresh.
-const CACHE = "pacman-v3";
+// Offline-first service worker: precache the shell, then serve fresh copies
+// when the network is available and fall back to the cache when it is not.
+// Bump the version whenever the app changes to force a cache refresh.
+const CACHE = "pacman-v4";
 const ASSETS = [
   ".",
   "index.html",
@@ -31,13 +32,15 @@ self.addEventListener("activate", (e) => {
 
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
+  // network-first: always try to serve the freshest copy so updates reach
+  // players; fall back to the cache when offline
   e.respondWith(
-    caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
+    fetch(e.request).then((res) => {
       if (res.ok) {
         const copy = res.clone();
         caches.open(CACHE).then((cache) => cache.put(e.request, copy));
       }
       return res;
-    }).catch(() => caches.match("index.html")))
+    }).catch(() => caches.match(e.request).then((hit) => hit || caches.match("index.html")))
   );
 });

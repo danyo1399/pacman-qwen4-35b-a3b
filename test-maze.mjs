@@ -98,6 +98,45 @@ for (let trial = 0; trial < 300; trial++) {
 
   // 4. wrap tunnel present on row 19
   if (!walkable(19, 0) || !walkable(19, 18) || !walkable(19, 19)) fail("tunnel missing on row 19");
+
+  // 5. no single-entrance regions: no passage slot may be the only link to
+  //    part of the maze — removing any slot tile must not disconnect the
+  //    remaining walkable tiles. (Cell tiles are exempt: a region may hang
+  //    off one cell as long as that cell offers 2+ distinct exits.)
+  const inHouseArea = (r, c) =>
+    (r === 8 && c >= 8 && c <= 12) || (r === 9 && c >= 8 && c <= 12) || (r === 10 && c >= 8 && c <= 12);
+  const connectedWithout = (blocked) => {
+    const seen = new Set([start.join(",")]);
+    const q2 = [start];
+    while (q2.length) {
+      const [r, c] = q2.pop();
+      for (const [dc, dr] of [[0,-1],[0,1],[-1,0],[1,0]]) {
+        const nr = r + dr, nc = wrap(c + dc);
+        if (nr < 0 || nr >= ROWS) continue;
+        const k = nr + "," + nc;
+        if (seen.has(k) || (nr === blocked[0] && nc === blocked[1])) continue;
+        if (!walkable(nr, nc) || inHouseArea(nr, nc)) continue;
+        seen.add(k);
+        q2.push([nr, nc]);
+      }
+    }
+    return seen;
+  };
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    if (!walkable(r, c) || inHouseArea(r, c)) continue;
+    const isSlot = ((r % 2) === 1) !== ((c % 2) === 1);
+    if (!isSlot) continue;
+    const seen = connectedWithout([r, c]);
+    let orphans = 0;
+    for (let r2 = 0; r2 < ROWS; r2++) for (let c2 = 0; c2 < COLS; c2++) {
+      if (!walkable(r2, c2) || inHouseArea(r2, c2)) continue;
+      if (r2 === r && c2 === c) continue;
+      if (!seen.has(r2 + "," + c2)) orphans++;
+    }
+    if (orphans > 0) {
+      fail(`single-entrance region: blocking tile ${c},${r} orphans ${orphans} tiles (trial ${trial})`);
+    }
+  }
 }
 
 console.log(failures === 0 ? "ALL CHECKS PASSED (300 trials)" : `${failures} failures`);

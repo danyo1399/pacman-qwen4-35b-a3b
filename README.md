@@ -11,8 +11,10 @@ install it as an app (PWA) for offline play.
 - **Procedurally generated mazes** — every level builds a fresh maze from a
   randomized spanning tree on a cell lattice, with extra braided loops so the
   layout changes as you progress.
-- **Dead-end free** — the generator eliminates every dead end, keeping chases
-  flowing and no cheap corner traps.
+- **Dead-end free** — the generator eliminates every dead end, and re-links
+  every single-entrance region so no area of the maze hangs off one corridor:
+  the passage graph is 2-edge-connected, keeping chases flowing and no cheap
+  corner traps or retraced detours.
 - **Wrap-around tunnel** — a side tunnel lets Pac-Man (and the ghosts) loop
   from one edge of the maze to the other.
 - **Ghost house** — a fortified central house with a door the ghosts can
@@ -72,8 +74,9 @@ python3 -m http.server
 ## Tests
 
 A headless smoke test extracts the game script, stubs the DOM, and generates
-300 mazes to verify they are connected, dead-end free, and structurally
-valid (correct ghost house, corner power pellets, tunnel, door):
+300 mazes to verify they are connected, dead-end free, free of
+single-entrance regions, and structurally valid (correct ghost house, corner
+power pellets, tunnel, door):
 
 ```sh
 node test-maze.mjs

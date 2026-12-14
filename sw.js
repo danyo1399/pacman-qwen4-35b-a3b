@@ -2,7 +2,7 @@
 
 // Offline-first service worker: precache the shell, then cache-on-fetch so
 // any extra assets get cached too. Bump the version to force a refresh.
-const CACHE = "pacman-v1";
+const CACHE = "pacman-v2";
 const ASSETS = [
   ".",
   "index.html",

@@ -102,6 +102,7 @@
 <div id="hud">
   <div id="score">SCORE: 0</div>
   <div id="lives"></div>
+  <div id="hi">HI: 0</div>
   <div id="level">LEVEL: 1</div>
 </div>
 <canvas id="game" width="568" height="596"></canvas>
@@ -411,6 +412,43 @@ const state = {
 
 const PAC_START = { c: 9, r: 15 };
 
+// ---------- High scores ----------
+// Top scores are persisted in localStorage (guarded with try/catch for
+// private browsing / file:// contexts where storage may be unavailable).
+const HS_KEY = "pacman-high-scores";
+const HS_MAX = 5;
+let newHighIndex = -1; // index of this run's entry, for highlighting
+
+function loadHighScores() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(HS_KEY) || "[]");
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter((e) => e && Number.isFinite(e.score) && Number.isFinite(e.level))
+      .map((e) => ({ score: e.score | 0, level: e.level | 0 }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, HS_MAX);
+  } catch (e) { return []; }
+}
+
+let highScores = loadHighScores();
+
+// Record a finished run; returns the leaderboard rank (0-based) or -1 if the
+// score didn't make the board.
+function recordHighScore(score, level) {
+  if (score <= 0) return -1;
+  const entry = { score, level, id: Date.now() + Math.random() };
+  highScores = highScores.concat(entry)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, HS_MAX);
+  newHighIndex = highScores.findIndex((e) => e.id === entry.id);
+  try {
+    localStorage.setItem(HS_KEY, JSON.stringify(
+      highScores.map(({ score, level }) => ({ score, level }))));
+  } catch (e) { /* storage unavailable — keep the in-memory board */ }
+  return newHighIndex;
+}
+
 function parseMaze() {
   state.grid = makeMazeGrid();
   state.pelletsLeft = 0;
@@ -600,7 +638,10 @@ function finishDeath() {
   state.lives--;
   if (state.lives <= 0) {
     state.gameOver = true;
-    setMessage("GAME OVER — press R to restart");
+    const rank = recordHighScore(state.score, state.level);
+    setMessage(rank >= 0
+      ? "NEW HIGH SCORE! — press R to restart"
+      : "GAME OVER — press R to restart");
     sfx.gameOver();
   } else {
     setMessage("Life lost! Get ready...");
@@ -943,12 +984,25 @@ function render() {
     ctx.fillText("READY!", (COLS * TILE) / 2, (ROWS * TILE) / 2 + 40);
   }
   if (state.gameOver) {
-    ctx.fillStyle = "rgba(0,0,0,0.6)";
+    ctx.fillStyle = "rgba(0,0,0,0.7)";
     ctx.fillRect(-4, -4, VIEW_W, VIEW_H);
+    const cxm = (COLS * TILE) / 2;
     ctx.fillStyle = "#f00";
     ctx.font = "bold 32px 'Courier New', monospace";
     ctx.textAlign = "center";
-    ctx.fillText("GAME OVER", (COLS * TILE) / 2, (ROWS * TILE) / 2);
+    ctx.fillText("GAME OVER", cxm, 180);
+    if (highScores.length) {
+      ctx.fillStyle = "#ffdd00";
+      ctx.font = "bold 18px 'Courier New', monospace";
+      ctx.fillText("— HIGH SCORES —", cxm, 240);
+      ctx.font = "16px 'Courier New', monospace";
+      highScores.forEach((h, i) => {
+        ctx.fillStyle = i === newHighIndex ? "#ffdd00" : "#fff";
+        ctx.fillText(
+          (i + 1) + ". " + String(h.score).padStart(6, " ") + "  LVL " + h.level,
+          cxm, 275 + i * 26);
+      });
+    }
   }
   if (state.won) {
     ctx.fillStyle = "rgba(0,0,0,0.6)";
@@ -966,6 +1020,8 @@ function updateHud() {
   document.getElementById("lives").innerHTML =
     "LIVES: " + "<span>●</span>".repeat(Math.max(0, state.lives));
   document.getElementById("level").textContent = "LEVEL: " + state.level;
+  document.getElementById("hi").textContent =
+    "HI: " + (highScores.length ? highScores[0].score : 0);
 }
 
 function setMessage(msg) {
@@ -1070,6 +1126,7 @@ function nextLevel() {
 }
 
 function restart() {
+  newHighIndex = -1;
   state.score = 0;
   state.lives = 3;
   state.level = 1;

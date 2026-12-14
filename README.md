@@ -19,6 +19,9 @@ install it as an app (PWA) for offline play.
   pass through and Pac-Man cannot.
 - **Classic rules** — dots, power pellets, frightened/edible ghosts, lives,
   and escalating levels.
+- **High score table** — the top 5 runs are saved between sessions
+  (localStorage); the current best shows in the HUD and the full table
+  appears on game over, with your new entry highlighted.
 - **Responsive scaling** — the whole board scales to fit any window or screen
   size.
 - **Touch controls** — swipe anywhere to steer (chain swipes without lifting

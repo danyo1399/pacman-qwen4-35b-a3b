@@ -141,7 +141,7 @@
 // the game a browser is actually running (stale service-worker caches and
 // forgotten reloads are easy to rule out at a glance). Keep in sync with
 // CACHE in sw.js.
-const APP_VERSION = "v9";
+const APP_VERSION = "v10";
 
 document.getElementById("ver").textContent = APP_VERSION;
 
@@ -395,6 +395,13 @@ const AudioCtxClass = typeof window !== "undefined" && (window.AudioContext || w
 let audioCtx = null;
 let silentTrack = null;
 
+// The silent-track session workaround is only needed on iOS, where WebAudio
+// is muted by the hardware silent switch. Desktop browsers never mute, and
+// the looping track was audible as ticking there — so don't create it at all.
+const isIOS = typeof navigator !== "undefined" &&
+  (/iP(hone|od|ad)/.test(navigator.platform) ||
+   (navigator.maxTouchPoints > 1 && /MacIntel/.test(navigator.platform)));
+
 // Build a mostly-long 8-bit PCM WAV of pure silence and return it as a
 // data URI. It is generated at runtime (no download). The track must be
 // long: looping a very short WAV makes iOS hit a decode seam on every
@@ -422,14 +429,18 @@ function unlockAudio() {
   // "interrupted" (phone call, other audio); nudge it back into service.
   // resume() must happen inside this user-gesture handler to count.
   if (audioCtx.state !== "running") audioCtx.resume().catch(() => {});
-  // iPhone silent switch mutes WebAudio entirely. Playing a looping silent
-  // HTML5 audio track from a user gesture moves the page into the "playback"
-  // audio session, so game sound works with the switch off. Common mobile
-  // game workaround; the track is digital silence, so it is inaudible.
+  // iPhone silent switch mutes WebAudio entirely. Playing a silent HTML5
+  // audio track from a user gesture moves the page into the "playback"
+  // audio session, so game sound works with the switch off. iOS only —
+  // elsewhere the looping track is a liability, not a fix.
+  if (!isIOS) return;
   if (!silentTrack) {
-    silentTrack = new Audio(makeSilentWav());
+    silentTrack = document.createElement("audio");
+    silentTrack.src = makeSilentWav();
     silentTrack.loop = true;
+    silentTrack.setAttribute("playsinline", "");
     silentTrack.volume = 0.02;
+    document.body.appendChild(silentTrack);
   }
   if (silentTrack.paused) silentTrack.play().catch(() => {});
 }
@@ -550,6 +561,16 @@ document.addEventListener("visibilitychange", () => {
     music.nextTime = audioCtx.currentTime + 0.05;
   }
 });
+
+// Diagnostics: the corner readout appends audio state whenever audio is
+// not running, so a remote player can report what the phone is doing
+// (e.g. "v10 !audio:suspended !media").
+setInterval(() => {
+  let s = APP_VERSION;
+  if (audioCtx && audioCtx.state !== "running") s += " !audio:" + audioCtx.state;
+  if (silentTrack && silentTrack.paused) s += " !media";
+  document.getElementById("ver").textContent = s;
+}, 1000);
 
 // ---------- Game state ----------
 const state = {
